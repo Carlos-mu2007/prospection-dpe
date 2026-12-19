@@ -6,7 +6,7 @@
 <section class="panel"><h2>🔔 Alertes à 100 mètres</h2><p class="muted">Alerte visuelle et sonore pour les adresses non prospectées, uniquement lorsque cette page reste ouverte. Sur iPhone, la vibration et le fonctionnement écran verrouillé ne sont pas garantis.</p><div class="actions"><button id="alertToggle">🔔 Activer les alertes</button></div><div id="alertStatus" class="status" role="status">Alertes désactivées.</div></section>
 <section class="panel"><div class="top"><h2>🏠 Adresses à proximité</h2><span id="count" class="count"></span></div><div id="results" class="empty">Aucune recherche effectuée.</div></section>
 <section class="panel"><h2>📅 Mes relances</h2><div id="reminders" class="empty">Aucune relance enregistrée.</div></section>
-<section class="panel"><h2>🔗 Mon CRM</h2><div id="crmStatus" class="status" role="status">CRM non connecté.</div><div class="actions" style="margin-top:9px"><button class="secondary" id="crmSync" hidden>🔄 Synchroniser</button></div><details id="crmSetup"><summary>Réglages de connexion</summary><p class="muted">Ces deux informations viennent du script « CRM - Visites DPE ». Elles restent sur cet appareil. Ne les partage pas : elles donnent accès à tes visites.</p><div class="field"><label for="crmUrl">Lien de l’application Web</label><input id="crmUrl" type="url" autocomplete="off" placeholder="https://script.google.com/macros/s/…/exec"></div><div class="field"><label for="crmKey">Clé</label><input id="crmKey" type="password" autocomplete="off"></div><div class="actions"><button id="crmConnect">Connecter</button><button class="secondary" id="crmOff" hidden>Déconnecter</button></div></details></section>
+<section class="panel"><h2>🔗 Mon CRM</h2><div id="crmStatus" class="status" role="status">CRM non connecté.</div><div class="actions" style="margin-top:9px"><button class="secondary" id="crmSync" hidden>🔄 Synchroniser</button></div><details id="crmSetup"><summary>Réglages de connexion</summary><p class="muted">Ces deux informations viennent du script « CRM - Visites DPE ». Elles restent sur cet appareil. Ne les partage pas : elles donnent accès à tes visites.</p><div class="field"><label for="crmUrl">Lien de l’application Web</label><input id="crmUrl" type="url" autocomplete="off" placeholder="https://script.google.com/macros/s/…/exec"></div><div class="field"><label for="crmKey">Clé</label><input id="crmKey" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="40 caractères"><p class="muted">Tu peux coller toute la ligne du journal : l’appli retrouve la clé.</p></div><div class="actions"><button id="crmConnect">Connecter</button><button class="secondary" id="crmOff" hidden>Déconnecter</button></div></details></section>
 <section class="panel"><h2>🗂️ Mes visites et sauvegardes</h2><p class="muted">Sans CRM connecté, tes visites restent seulement dans ce navigateur : exporte-les régulièrement.</p><div id="backupInfo" class="status"></div><div class="actions" style="margin-top:9px"><button id="export">⬇️ Exporter mes notes</button><label class="button secondary" for="import">⬆️ Importer ma sauvegarde</label><input id="import" type="file" accept=".json,application/json" style="display:none"></div><div id="saved"></div></section>
 <p class="foot">Source : ADEME — DPE logements existants depuis juillet 2021. Les DPE ne couvrent pas tous les logements. Les alertes de proximité ne fonctionnent que lorsque la page est ouverte ; pour les notifications, ajoute tes relances à Google Agenda et active ses notifications sur iPhone.</p></main>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
@@ -131,7 +131,7 @@ function setCrmQueue(q){localStorage.setItem(CRM_QUEUE,JSON.stringify([...new Se
 function queueForCrm(keys){if(!crmConfig())return;setCrmQueue([...crmQueue(),...keys]);syncCrm()}
 function crmText(t,err=false){$('crmStatus').textContent=t;$('crmStatus').className='status'+(err?' error':'')}
 function renderCrm(){const on=!!crmConfig();$('crmSync').hidden=$('crmOff').hidden=!on;$('crmConnect').textContent=on?'Mettre à jour':'Connecter'}
-async function crmCall(c,data){const resp=await fetch(c.url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({cle:c.cle,...data})});let j;try{j=await resp.json()}catch{throw Error('réponse illisible. Vérifie le lien et que l’accès est réglé sur « Tout le monde ».')}if(!j||!j.ok)throw Error(j&&j.erreur||'réponse inattendue');return j}
+async function crmCall(c,data){const resp=await fetch(c.url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({cle:c.cle,...data})});let j;try{j=await resp.json()}catch{throw Error('réponse illisible. Vérifie le lien et que l’accès est réglé sur « Tout le monde ».')}if(j&&j.erreur==='Clé refusée')throw Error('clé refusée. La clé utilisée commence par « '+c.cle.slice(0,4)+' » et finit par « '+c.cle.slice(-4)+' ». Compare avec celle du journal');if(!j||!j.ok)throw Error(j&&j.erreur||'réponse inattendue');return j}
 // Récupère ce qui manque ici ou qui est plus récent dans le CRM, sans écraser une fiche en attente d'envoi.
 async function crmPull(c,all){
   const {fiches}=await crmCall(c,{action:'lire'});const queued=new Set(crmQueue());let got=0;
@@ -156,11 +156,23 @@ async function syncCrm(pull=false,all=false){
   catch(e){const net=e instanceof TypeError;crmText('⚠️ '+(net?'CRM injoignable pour le moment':'CRM : '+e.message)+(crmQueue().length?' — '+crmQueue().length+' fiche(s) en attente sur ce téléphone.':''),true)}
   finally{crmBusy=false;renderBackupInfo()}
 }
+// Retrouve le lien et la clé même si toute la ligne du journal est collée, ou si les deux cases sont inversées.
+function readCrmFields(){
+  const text=$('crmUrl').value+' '+$('crmKey').value;
+  const url=(text.match(/https:\/\/script\.google\.com\/(?:a\/macros\/[\w.-]+|macros)\/s\/[\w-]+\/exec/)||[])[0]||'';
+  const typed=$('crmKey').value.replace(url,'').replace(/[\s\u200b-\u200d\ufeff]/g,''),rest=text.replace(url,'').replace(/[\s\u200b-\u200d\ufeff]/g,'').toLowerCase();
+  return {url,urlTyped:!!$('crmUrl').value.trim(),cle:(rest.match(/[0-9a-f]{40}/)||[])[0]||'',typed};
+}
 $('crmConnect').onclick=async()=>{
-  const old=crmConfig(),url=$('crmUrl').value.trim()||(old?old.url:''),cle=$('crmKey').value.trim()||(old?old.cle:'');
-  if(!/^https:\/\/script\.google\.com\/(a\/macros\/[\w.-]+|macros)\/s\/[\w-]+\/exec$/.test(url)){crmText('Le lien doit commencer par https://script.google.com/ et finir par /exec.',true);return}
-  if(!cle){crmText('Colle aussi la clé.',true);return}
-  localStorage.setItem(CRM,JSON.stringify({url,cle}));$('crmUrl').value=$('crmKey').value='';renderCrm();await syncCrm(true,true);if(!$('crmStatus').classList.contains('error'))$('crmSetup').open=false;
+  const old=crmConfig(),f=readCrmFields(),url=f.url||(f.urlTyped&&!f.cle?'':old?old.url:''),cle=f.cle||(f.typed?'':old?old.cle:'');
+  if(!url){crmText('Le lien doit commencer par https://script.google.com/ et finir par /exec.',true);return}
+  if(!cle){crmText(f.typed?'Clé incomplète ou incorrecte : elle doit contenir 40 caractères (chiffres et lettres de a à f). Tu en as collé '+f.typed.length+'.':'Colle aussi la clé.',true);return}
+  $('crmConnect').disabled=true;
+  try{
+    while(crmBusy)await new Promise(r=>setTimeout(r,100)); // laisse finir un essai en cours avec l'ancienne clé
+    localStorage.setItem(CRM,JSON.stringify({url,cle}));$('crmUrl').value=$('crmKey').value='';renderCrm();await syncCrm(true,true);
+    if(!$('crmStatus').classList.contains('error'))$('crmSetup').open=false;
+  }finally{$('crmConnect').disabled=false}
 };
 $('crmOff').onclick=()=>{if(!confirm('Déconnecter le CRM sur cet appareil ? Tes fiches restent ici et dans le CRM.'))return;localStorage.removeItem(CRM);localStorage.removeItem(CRM_QUEUE);renderCrm();renderBackupInfo();crmText('CRM non connecté.')};
 $('crmSync').onclick=()=>syncCrm(true,true);
